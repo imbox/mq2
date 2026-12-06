@@ -279,3 +279,71 @@ test('handle connection error code 320', { timeout: 6000 }, async t => {
   t.assert.ok(mq.consumeConnection.isConnected())
   t.assert.equal(findServersCalled, 4)
 })
+
+test(
+  'ack after reconnect does not close the new channel',
+  { timeout: 5000 },
+  async t => {
+    const queue = 'stale-ack-queue'
+    const exchanges = [{ name: 'stale-ack-ex', type: 'topic' }]
+    const publisher = new Mq({ topology: { connection, exchanges } })
+    // Not exclusive: the message must survive the consumer connection closing so
+    // that it is redelivered on the new channel
+    const consumer = new Mq({
+      topology: {
+        connection,
+        exchanges,
+        queues: [{ name: queue }],
+        bindings: [{ exchange: 'stale-ack-ex', target: queue, keys: ['#'] }]
+      }
+    })
+
+    t.after(async () => {
+      await Promise.allSettled([publisher.close(), consumer.close()])
+      await rabbitRequest({
+        method: 'DELETE',
+        path: `/queues/%2F/${queue}`
+      })
+    })
+
+    await Promise.all([publisher.configure(), consumer.configure()])
+
+    const ee = new EventEmitter()
+    const reconnected = Promise.withResolvers()
+    await consumer.handle({
+      queue,
+      async handler(message) {
+        ee.emit('message', message)
+        if (message.body.n === 1 && !message.fields.redelivered) {
+          // Still working when the connection is replaced
+          await reconnected.promise
+        }
+        message.ack()
+      }
+    })
+
+    await Promise.all([
+      once(ee, 'message'),
+      publisher.publish('stale-ack-ex', { routingKey: 'a', body: { n: 1 } })
+    ])
+
+    const channelBefore = consumer.consumeChannel._channel
+    consumer.consumeConnection.reconnect()
+    // The unacked message is redelivered on the new channel
+    const [redelivered] = await once(ee, 'message')
+    t.assert.equal(redelivered.fields.redelivered, true)
+    const channelAfter = consumer.consumeChannel._channel
+    t.assert.notEqual(channelAfter, channelBefore)
+
+    // The first handler now acks with a delivery tag from the old channel
+    reconnected.resolve()
+    await sleep(100)
+
+    const [next] = await Promise.all([
+      once(ee, 'message').then(([message]) => message),
+      publisher.publish('stale-ack-ex', { routingKey: 'a', body: { n: 2 } })
+    ])
+    t.assert.equal(next.body.n, 2)
+    t.assert.equal(consumer.consumeChannel._channel, channelAfter)
+  }
+)

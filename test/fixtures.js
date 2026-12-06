@@ -7,6 +7,7 @@ class FakeChannelWrapper extends EventEmitter {
     super()
     this.published = []
     this.consumers = []
+    this._unconfirmedMessages = []
   }
 
   async publish(exchange, routingKey, content, options) {
@@ -29,6 +30,10 @@ class FakeConnectionWrapper extends EventEmitter {
   }
 
   connect() {
+    return Promise.resolve()
+  }
+
+  close() {
     return Promise.resolve()
   }
 
