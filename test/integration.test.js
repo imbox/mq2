@@ -347,3 +347,43 @@ test(
     t.assert.equal(consumer.consumeChannel._channel, channelAfter)
   }
 )
+
+test(
+  'large messages are published with backpressure',
+  { timeout: 30000 },
+  async t => {
+    const queue = 'large-messages-queue'
+    const mq = new Mq({
+      topology: { connection, queues: [{ name: queue, exclusive: true }] },
+      confirm: true,
+      logger: { warn() {}, error() {} }
+    })
+    t.after(() => mq.close())
+    await mq.configure()
+
+    let received = 0
+    await mq.handle({
+      queue,
+      noAck: true,
+      handler() {
+        received++
+      }
+    })
+
+    const body = Buffer.alloc(256 * 1024)
+    const results = await Promise.all(
+      Array.from({ length: 800 }, () =>
+        mq.publish(
+          '',
+          { routingKey: queue, body },
+          { contentType: 'application/octet-stream', timeout: 30000 }
+        )
+      )
+    )
+    // The channel was full at some point, and drained
+    t.assert.ok(results.includes(false))
+    while (received < 800) {
+      await sleep(50)
+    }
+  }
+)

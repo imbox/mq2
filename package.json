@@ -28,8 +28,8 @@
     "format:watch": "onchange '**/*.js' -- prettier --write {{changed}}"
   },
   "devDependencies": {
-    "@types/amqplib": "^0.10.8",
     "@eslint/js": "^9.39.4",
+    "@types/amqplib": "^0.10.8",
     "eslint": "^9.39.4",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-import": "^2.32.0",
@@ -43,7 +43,7 @@
   },
   "dependencies": {
     "amqp-connection-manager": "^5.0.0",
-    "amqplib": "^1.0.2",
+    "amqplib": "^1.2.0",
     "rabbit-routingkey-parser": "^2.0.0"
   },
   "tsd": {
