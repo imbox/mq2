@@ -177,7 +177,8 @@ test('consume with exclusive', async t => {
 })
 
 test('invalid JSON is rejected and passed to onUncaughtException', async t => {
-  const mq = await createMq()
+  const logger = { warn() {}, error: t.mock.fn() }
+  const mq = await createMq({ logger })
   const channel = mq.consumeConnection.channel
   const nack = t.mock.method(channel, 'nack')
   const handler = t.mock.fn()
@@ -190,7 +191,7 @@ test('invalid JSON is rejected and passed to onUncaughtException', async t => {
   })
 
   const msg = {
-    fields: {},
+    fields: { exchange: 'ex', routingKey: 'a.b' },
     properties: { contentType: 'application/json' },
     content: Buffer.from('{not json')
   }
@@ -202,6 +203,11 @@ test('invalid JSON is rejected and passed to onUncaughtException', async t => {
   t.assert.deepStrictEqual(message.content, msg.content)
   t.assert.equal(handler.mock.callCount(), 0)
   t.assert.deepStrictEqual(nack.mock.calls[0].arguments, [msg, false, false])
+  t.assert.equal(logger.error.mock.callCount(), 1)
+  t.assert.match(
+    logger.error.mock.calls[0].arguments[0],
+    /^Rejected message on queue queueName \(exchange ex, routing key a\.b\) with a body that is not valid application\/json: /
+  )
 })
 
 test('invalid JSON reply rejects the request', async t => {
