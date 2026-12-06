@@ -11,6 +11,8 @@ class FakeAmqpChannel extends EventEmitter {
     this.confirm = confirm
     // Queue name to the error the broker closes the channel with on consume
     this.refuse = refuse
+    // Delays the consume reply when set to a promise
+    this.consumeDelay = null
     this.published = []
     this.consumers = []
     this.acked = []
@@ -55,6 +57,7 @@ class FakeAmqpChannel extends EventEmitter {
   }
 
   async consume(queue, onMessage, options) {
+    await this.consumeDelay
     const refusal = this.refuse.get(queue)
     if (refusal) {
       // As amqplib: the reply is rejected before the close is emitted, and
@@ -766,4 +769,26 @@ test('after a refused consumer is dropped, the channel reopens without backing o
   await channel.consume('q', () => {})
   t.assert.ok(Date.now() - start < 100)
   t.assert.ok(channel.channel)
+})
+
+test('a consumer started late on a replaced channel is cancelled there', async t => {
+  const { connection, channel } = setup()
+  const first = await connect(connection, channel)
+  let replied
+  first.consumeDelay = new Promise(resolve => (replied = resolve))
+  const consuming = channel.consume('q', () => {})
+  await setImmediate()
+
+  // Like Connection#reconnect(): the old channel lives on while it closes
+  connection.disconnectBeforeChannelsClose()
+  const second = await connect(connection, channel)
+  t.assert.equal(second.consumers.length, 1)
+
+  replied()
+  const { consumerTag } = await consuming
+  t.assert.equal(consumerTag, second.consumers[0].consumerTag)
+  t.assert.equal(first.consumers.length, 0)
+
+  await channel.cancelAll()
+  t.assert.equal(second.consumers.length, 0)
 })
