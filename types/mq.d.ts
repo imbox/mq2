@@ -1,10 +1,5 @@
-import { MessagePropertyHeaders } from 'amqplib'
-import {
-  AmqpConnectionManager,
-  AmqpConnectionManagerOptions,
-  ChannelWrapper,
-  Options
-} from 'amqp-connection-manager'
+import { MessagePropertyHeaders, Options } from 'amqplib'
+import { Channel, Connection, FindServers } from './connection'
 import Message from './message'
 import Request from './request'
 import { Topology } from './topology'
@@ -91,7 +86,7 @@ export default class Mq {
     /**
      * A custom function to find servers to connect to
      */
-    findServers?: AmqpConnectionManagerOptions['findServers'];
+    findServers?: FindServers;
 
     /**
      * Create confirm channel or not. (default false)
@@ -112,8 +107,8 @@ export default class Mq {
     unblockTimeout?: number;
 
     /**
-     * How long to wait for any connection attempt to succeed before emitting
-     * errors
+     * How long to wait for a lost connection, or a channel that keeps
+     * failing, to come back before emitting a ReconnectTimeoutError
      */
     reconnectTimeout?: number;
 
@@ -160,7 +155,10 @@ export default class Mq {
   unsubscribeAll(): Promise<void>;
 
   /**
-   * Subscribe to queue messages
+   * Subscribe to queue messages. Rejects if the broker refuses the consumer,
+   * e.g. because the queue does not exist; it is then not retried. Without a
+   * connection it resolves, and the consumer starts on connect; if it is
+   * refused then, the channel cannot open and a ReconnectTimeoutError follows
    */
   handle(options: HandleOptions): Promise<void>;
 
@@ -177,20 +175,20 @@ export default class Mq {
   /**
    * Connection used read messages
    */
-  consumeConnection: AmqpConnectionManager | null
+  consumeConnection: Connection | null
 
   /**
    * The currently connected channel used for reading messages
    */
-  consumeChannel: ChannelWrapper | null
+  consumeChannel: Channel | null
 
   /**
    * Connection used to write messages
    */
-  publishConnection: AmqpConnectionManager | null
+  publishConnection: Connection | null
 
   /**
    * The currently connected channel used for writing messages
    */
-  publishChannel: ChannelWrapper | null
+  publishChannel: Channel | null
 }

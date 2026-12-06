@@ -1,5 +1,5 @@
 import type { Options } from 'amqplib'
-import type { AmqpConnectionManagerOptions } from 'amqp-connection-manager'
+import type { FindServers, SocketOptions } from './connection'
 
 interface Connection {
   /**
@@ -115,8 +115,8 @@ interface Binding {
 
 export type Topology = {
   connection: Connection;
-  socketOptions?: AmqpConnectionManagerOptions['connectionOptions'];
-  findServers?: AmqpConnectionManagerOptions['findServers'];
+  socketOptions?: SocketOptions;
+  findServers?: FindServers;
   replyQueue?: Queue;
   exchanges?: Exchange[];
   queues?: Queue[];

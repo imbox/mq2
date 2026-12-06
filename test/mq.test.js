@@ -3,10 +3,8 @@
 const { mock, test } = require('node:test')
 const { setTimeout, setImmediate } = require('node:timers/promises')
 const proxyquire = require('proxyquire').noCallThru()
-const { FakeConnectionWrapper } = require('./fixtures')
+const { FakeChannel, FakeConnection } = require('./fixtures')
 const { Mq } = require('../')
-
-const fakeAmqp = { AmqpConnectionManagerClass: FakeConnectionWrapper }
 
 test('Mq', t => {
   t.assert.doesNotThrow(() => new Mq({ topology: { connection: {} } }))
@@ -14,7 +12,7 @@ test('Mq', t => {
 
 test('configure', async t => {
   const Mq = proxyquire('../lib/mq', {
-    'amqp-connection-manager': fakeAmqp
+    './connection': FakeConnection
   })
   const mq = new Mq({ topology: { connection: {} } })
   await mq.configure()
@@ -24,7 +22,7 @@ test('configure', async t => {
 
 test('publish', async t => {
   const Mq = proxyquire('../lib/mq', {
-    'amqp-connection-manager': fakeAmqp
+    './connection': FakeConnection
   })
   const mq = new Mq({ topology: { connection: {} } })
   await mq.configure()
@@ -58,7 +56,7 @@ test('publish', async t => {
 
 test('consume defaults', async t => {
   const Mq = proxyquire('../lib/mq', {
-    'amqp-connection-manager': fakeAmqp
+    './connection': FakeConnection
   })
   const mq = new Mq({ topology: { connection: {} } })
   await mq.configure()
@@ -84,7 +82,7 @@ test('consume defaults', async t => {
 
 test('handle message', async t => {
   const Mq = proxyquire('../lib/mq', {
-    'amqp-connection-manager': fakeAmqp
+    './connection': FakeConnection
   })
   const mq = new Mq({ topology: { connection: {} } })
   await mq.configure()
@@ -114,7 +112,7 @@ test('handle message', async t => {
 
 test('unhandledTimeout', async t => {
   const Mq = proxyquire('../lib/mq', {
-    'amqp-connection-manager': fakeAmqp
+    './connection': FakeConnection
   })
   const mq = new Mq({ topology: { connection: {} } })
   await mq.configure()
@@ -151,7 +149,7 @@ test('unhandledTimeout', async t => {
 
 async function createMq(options = {}) {
   const Mq = proxyquire('../lib/mq', {
-    'amqp-connection-manager': fakeAmqp
+    './connection': FakeConnection
   })
   const mq = new Mq({
     topology: { connection: {} },
@@ -230,41 +228,6 @@ test('invalid JSON reply rejects the request', async t => {
   t.assert.equal(mq.requests.length, 0)
 })
 
-test('messages are not settled on a channel that did not deliver them', async t => {
-  const mq = await createMq()
-  const channel = mq.consumeConnection.channel
-  const ack = t.mock.method(channel, 'ack')
-  const nack = t.mock.method(channel, 'nack')
-  channel._channel = { name: 'delivery channel' }
-
-  const messages = []
-  await mq.handle({
-    queue: 'queueName',
-    handler: async message => {
-      messages.push(message)
-    },
-    onUncaughtException: () => {}
-  })
-
-  for (let i = 0; i < 3; i++) {
-    await channel.consumers[0].onMessage({
-      fields: { deliveryTag: i + 1 },
-      properties: { contentType: 'application/json' },
-      content: Buffer.from('{}')
-    })
-  }
-
-  // Reconnect: amqp-connection-manager now holds a new channel
-  channel._channel = { name: 'new channel' }
-  messages[0].ack()
-  messages[1].nack()
-  messages[2].reject()
-
-  t.assert.equal(ack.mock.callCount(), 0)
-  t.assert.equal(nack.mock.callCount(), 0)
-  t.assert.ok(messages.every(m => m.acked))
-})
-
 test('Request.nack does nothing when noAck', async t => {
   const mq = await createMq()
   const channel = mq.consumeConnection.channel
@@ -301,4 +264,156 @@ test('close clears the reconnect timer', async t => {
   await setTimeout(50)
 
   t.assert.deepStrictEqual(errors, [])
+})
+
+test('a channel that stays closed is a ReconnectTimeoutError', async t => {
+  const mq = await createMq({ reconnectTimeout: 20 })
+  const errors = []
+  mq.on('error', err => errors.push(err))
+
+  mq.consumeChannel.emit('error', new Error('NOT_FOUND - no queue'))
+  mq.consumeChannel.emit('disconnect')
+  await setTimeout(50)
+  t.assert.deepStrictEqual(
+    errors.map(e => e.name),
+    ['ReconnectTimeoutError']
+  )
+  await mq.close()
+})
+
+test('a channel that opens again is no error', async t => {
+  const mq = await createMq({ reconnectTimeout: 20 })
+  const errors = []
+  mq.on('error', err => errors.push(err))
+
+  mq.publishChannel.emit('error', new Error('NOT_FOUND - no exchange'))
+  mq.publishChannel.emit('disconnect')
+  mq.publishChannel.emit('connect')
+  await setTimeout(50)
+  t.assert.deepStrictEqual(errors, [])
+  await mq.close()
+})
+
+test('a consumer callback error is no ReconnectTimeoutError', async t => {
+  const mq = await createMq({ reconnectTimeout: 20 })
+  const errors = []
+  mq.on('error', err => errors.push(err))
+
+  mq.consumeChannel.emit('error', new Error('callback failed'))
+  await setTimeout(50)
+  t.assert.deepStrictEqual(errors, [])
+  await mq.close()
+})
+
+test('a channel that stays closed without a connection is left to the connection timer', async t => {
+  const mq = await createMq({ reconnectTimeout: 20 })
+  const errors = []
+  mq.on('error', err => errors.push(err))
+
+  mq.consumeConnection.isConnected = () => false
+  mq.consumeChannel.emit('disconnect')
+  await setTimeout(50)
+  t.assert.deepStrictEqual(errors, [])
+  await mq.close()
+})
+
+test('unsubscribeAll cancels the consumers and rejects pending requests', async t => {
+  const mq = await createMq({
+    topology: { connection: {}, replyQueue: { name: 'reply' } }
+  })
+  await mq.handle({ queue: 'q', handler() {} })
+  const request = mq.request('ex', { routingKey: 'a', body: {} })
+  await setImmediate()
+
+  await mq.unsubscribeAll()
+  t.assert.deepStrictEqual(mq.consumeChannel.consumers, [])
+  await t.assert.rejects(request, { message: 'Unsubscribed' })
+  await mq.close()
+})
+
+test('unsubscribeAll rejects pending requests when cancelling fails', async t => {
+  const mq = await createMq({
+    topology: { connection: {}, replyQueue: { name: 'reply' } }
+  })
+  const request = mq.request('ex', { routingKey: 'a', body: {} })
+  await setImmediate()
+  mq.consumeChannel.cancelAll = async () => {
+    throw new Error('Channel ended, no reply will be forthcoming')
+  }
+
+  await t.assert.rejects(mq.unsubscribeAll(), {
+    message: 'Channel ended, no reply will be forthcoming'
+  })
+  await t.assert.rejects(request, { message: 'Unsubscribed' })
+  await mq.close()
+})
+
+test('close during configure rejects it', async t => {
+  const Mq = proxyquire('../lib/mq', {
+    './connection': class extends FakeConnection {
+      createChannel(...args) {
+        // Never connects
+        this.channel = new FakeChannel(...args)
+        return this.channel
+      }
+    }
+  })
+  const mq = new Mq({ topology: { connection: {} } })
+  const configuring = mq.configure()
+  await setImmediate()
+  mq.publishConnection.channel.emit('close')
+  mq.consumeConnection.channel.emit('close')
+  await t.assert.rejects(configuring, { message: 'Closed' })
+})
+
+test('a blocked connection that stays blocked is an UnblockTimeoutError', async t => {
+  const mq = await createMq({ unblockTimeout: 20 })
+  const events = []
+  mq.on('blocked', () => events.push('blocked'))
+  mq.on('unblocked', () => events.push('unblocked'))
+  mq.on('error', err => events.push(err.name))
+
+  mq.publishConnection.emit('blocked', { reason: 'low on memory' })
+  await setTimeout(50)
+  mq.publishConnection.emit('unblocked')
+  mq.publishConnection.emit('blocked', { reason: 'low on memory' })
+  mq.publishConnection.emit('unblocked')
+  await setTimeout(50)
+  t.assert.deepStrictEqual(events, [
+    'blocked',
+    'UnblockTimeoutError',
+    'unblocked',
+    'blocked',
+    'unblocked'
+  ])
+  await mq.close()
+})
+
+test('servers are found again after being connected for ten minutes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const mq = await createMq({ findServers: () => [] })
+  let forgotten = 0
+  mq.publishConnection.forgetServers = () => forgotten++
+
+  mq.publishConnection.emit('connect')
+  t.mock.timers.tick(10 * 60e3)
+  t.assert.equal(forgotten, 1)
+  await mq.close()
+})
+
+test('a connect listener that throws still clears the reconnect timer', async t => {
+  const mq = await createMq({ reconnectTimeout: 20 })
+  const errors = []
+  mq.on('error', err => errors.push(err))
+  mq.on('connect', () => {
+    throw new Error('listener failed')
+  })
+
+  mq.publishConnection.emit('disconnect', { err: { code: 501 } })
+  t.assert.throws(() => mq.publishConnection.emit('connect'), {
+    message: 'listener failed'
+  })
+  await setTimeout(50)
+  t.assert.deepStrictEqual(errors, [])
+  await mq.close()
 })

@@ -1,4 +1,4 @@
-import type { ChannelWrapper } from 'amqp-connection-manager'
+import type { Channel } from './connection'
 import type {
   Message,
   MessageFields,
@@ -15,11 +15,11 @@ export default class Request {
     /**
      * The channel wrapper which is responsible for consuming messages
      */
-    consumeChannel: ChannelWrapper;
+    consumeChannel: Channel;
     /**
      * The channel wrapper which is responsible for publishing replies
      */
-    publishChannel: ChannelWrapper;
+    publishChannel: Channel;
     /**
      * If noAck is true, messages don't need to be acked/nacked
      */
