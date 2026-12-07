@@ -205,7 +205,7 @@ test('request/response - timeout', { timeout: 2000 }, async t => {
     queue: 'my-request-queue',
     noAck: true,
     async handler(_message) {
-      // Let it timeout
+      // Never replies, so the request times out
     }
   })
 
