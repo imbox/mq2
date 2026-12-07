@@ -53,7 +53,9 @@ export interface HandleOptions {
    */
   handler: (message: Message | Request) => Promise<void> | void;
   /**
-   * Called on e.g. message handling timeout
+   * Called on e.g. message handling timeout. Also called when the message body
+   * cannot be parsed according to its content type; the message has then
+   * already been rejected and logged, and the handler is not called.
    */
   onUncaughtException?: (err: Error, message: Message | Request) => void;
 }

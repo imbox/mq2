@@ -279,3 +279,111 @@ test('handle connection error code 320', { timeout: 6000 }, async t => {
   t.assert.ok(mq.consumeConnection.isConnected())
   t.assert.equal(findServersCalled, 4)
 })
+
+test(
+  'ack after reconnect does not close the new channel',
+  { timeout: 5000 },
+  async t => {
+    const queue = 'stale-ack-queue'
+    const exchanges = [{ name: 'stale-ack-ex', type: 'topic' }]
+    const publisher = new Mq({ topology: { connection, exchanges } })
+    // Not exclusive: the message must survive the consumer connection closing so
+    // that it is redelivered on the new channel
+    const consumer = new Mq({
+      topology: {
+        connection,
+        exchanges,
+        queues: [{ name: queue }],
+        bindings: [{ exchange: 'stale-ack-ex', target: queue, keys: ['#'] }]
+      }
+    })
+
+    t.after(async () => {
+      await Promise.allSettled([publisher.close(), consumer.close()])
+      await rabbitRequest({
+        method: 'DELETE',
+        path: `/queues/%2F/${queue}`
+      })
+    })
+
+    await Promise.all([publisher.configure(), consumer.configure()])
+
+    const ee = new EventEmitter()
+    const reconnected = Promise.withResolvers()
+    await consumer.handle({
+      queue,
+      async handler(message) {
+        ee.emit('message', message)
+        if (message.body.n === 1 && !message.fields.redelivered) {
+          // Still working when the connection is replaced
+          await reconnected.promise
+        }
+        message.ack()
+      }
+    })
+
+    await Promise.all([
+      once(ee, 'message'),
+      publisher.publish('stale-ack-ex', { routingKey: 'a', body: { n: 1 } })
+    ])
+
+    const channelBefore = consumer.consumeChannel._channel
+    consumer.consumeConnection.reconnect()
+    // The unacked message is redelivered on the new channel
+    const [redelivered] = await once(ee, 'message')
+    t.assert.equal(redelivered.fields.redelivered, true)
+    const channelAfter = consumer.consumeChannel._channel
+    t.assert.notEqual(channelAfter, channelBefore)
+
+    // The first handler now acks with a delivery tag from the old channel
+    reconnected.resolve()
+    await sleep(100)
+
+    const [next] = await Promise.all([
+      once(ee, 'message').then(([message]) => message),
+      publisher.publish('stale-ack-ex', { routingKey: 'a', body: { n: 2 } })
+    ])
+    t.assert.equal(next.body.n, 2)
+    t.assert.equal(consumer.consumeChannel._channel, channelAfter)
+  }
+)
+
+test(
+  'large messages are published with backpressure',
+  { timeout: 30000 },
+  async t => {
+    const queue = 'large-messages-queue'
+    const mq = new Mq({
+      topology: { connection, queues: [{ name: queue, exclusive: true }] },
+      confirm: true,
+      logger: { warn() {}, error() {} }
+    })
+    t.after(() => mq.close())
+    await mq.configure()
+
+    let received = 0
+    await mq.handle({
+      queue,
+      noAck: true,
+      handler() {
+        received++
+      }
+    })
+
+    const body = Buffer.alloc(256 * 1024)
+    const results = await Promise.all(
+      Array.from({ length: 800 }, () =>
+        mq.publish(
+          '',
+          { routingKey: queue, body },
+          { contentType: 'application/octet-stream', timeout: 30000 }
+        )
+      )
+    )
+    // The channel was full at some point, and drained
+    t.assert.ok(results.includes(false))
+    while (received < 800) {
+      await sleep(50)
+    }
+  }
+)

@@ -148,3 +148,157 @@ test('unhandledTimeout', async t => {
   t.assert.equal(err.message, 'Timeout')
   t.assert.equal(err.code, 'MQ_ERR_MESSAGE_HANDLER')
 })
+
+async function createMq(options = {}) {
+  const Mq = proxyquire('../lib/mq', {
+    'amqp-connection-manager': fakeAmqp
+  })
+  const mq = new Mq({
+    topology: { connection: {} },
+    logger: { warn() {}, error() {} },
+    ...options
+  })
+  await mq.configure()
+  return mq
+}
+
+test('consume with exclusive', async t => {
+  const mq = await createMq()
+  await mq.handle({
+    queue: 'queueName',
+    exclusive: true,
+    handler: async message => message.ack()
+  })
+
+  t.assert.equal(
+    mq.consumeConnection.channel.consumers[0].options.exclusive,
+    true
+  )
+})
+
+test('invalid JSON is rejected and passed to onUncaughtException', async t => {
+  const logger = { warn() {}, error: t.mock.fn() }
+  const mq = await createMq({ logger })
+  const channel = mq.consumeConnection.channel
+  const nack = t.mock.method(channel, 'nack')
+  const handler = t.mock.fn()
+
+  const { promise, resolve } = Promise.withResolvers()
+  await mq.handle({
+    queue: 'queueName',
+    handler,
+    onUncaughtException: (err, message) => resolve({ err, message })
+  })
+
+  const msg = {
+    fields: { exchange: 'ex', routingKey: 'a.b' },
+    properties: { contentType: 'application/json' },
+    content: Buffer.from('{not json')
+  }
+  await channel.consumers[0].onMessage(msg)
+
+  const { err, message } = await promise
+  t.assert.equal(err.name, 'SyntaxError')
+  t.assert.equal(message.acked, true)
+  t.assert.deepStrictEqual(message.content, msg.content)
+  t.assert.equal(handler.mock.callCount(), 0)
+  t.assert.deepStrictEqual(nack.mock.calls[0].arguments, [msg, false, false])
+  t.assert.equal(logger.error.mock.callCount(), 1)
+  t.assert.match(
+    logger.error.mock.calls[0].arguments[0],
+    /^Rejected message on queue queueName \(exchange ex, routing key a\.b\) with a body that is not valid application\/json: /
+  )
+})
+
+test('invalid JSON reply rejects the request', async t => {
+  const mq = await createMq({
+    topology: { connection: {}, replyQueue: { name: 'reply-queue' } }
+  })
+
+  const request = mq.request('exchange', { routingKey: 'rkey', body: {} })
+  await setImmediate()
+  const { correlationId } = mq.publishConnection.channel.published[0].options
+
+  // The reply consumer is the only consumer on the consume channel
+  await mq.consumeConnection.channel.consumers[0].onMessage({
+    fields: {},
+    properties: { contentType: 'application/json', correlationId },
+    content: Buffer.from('{not json')
+  })
+
+  await t.assert.rejects(request, { name: 'SyntaxError' })
+  t.assert.equal(mq.requests.length, 0)
+})
+
+test('messages are not settled on a channel that did not deliver them', async t => {
+  const mq = await createMq()
+  const channel = mq.consumeConnection.channel
+  const ack = t.mock.method(channel, 'ack')
+  const nack = t.mock.method(channel, 'nack')
+  channel._channel = { name: 'delivery channel' }
+
+  const messages = []
+  await mq.handle({
+    queue: 'queueName',
+    handler: async message => {
+      messages.push(message)
+    },
+    onUncaughtException: () => {}
+  })
+
+  for (let i = 0; i < 3; i++) {
+    await channel.consumers[0].onMessage({
+      fields: { deliveryTag: i + 1 },
+      properties: { contentType: 'application/json' },
+      content: Buffer.from('{}')
+    })
+  }
+
+  // Reconnect: amqp-connection-manager now holds a new channel
+  channel._channel = { name: 'new channel' }
+  messages[0].ack()
+  messages[1].nack()
+  messages[2].reject()
+
+  t.assert.equal(ack.mock.callCount(), 0)
+  t.assert.equal(nack.mock.callCount(), 0)
+  t.assert.ok(messages.every(m => m.acked))
+})
+
+test('Request.nack does nothing when noAck', async t => {
+  const mq = await createMq()
+  const channel = mq.consumeConnection.channel
+  const nack = t.mock.method(channel, 'nack')
+
+  const { promise, resolve } = Promise.withResolvers()
+  await mq.handle({
+    queue: 'queueName',
+    noAck: true,
+    handler: async message => {
+      message.nack()
+      resolve()
+    },
+    onUncaughtException: () => {}
+  })
+
+  await channel.consumers[0].onMessage({
+    fields: {},
+    properties: { contentType: 'application/json', replyTo: 'reply-queue' },
+    content: Buffer.from('{}')
+  })
+
+  await promise
+  t.assert.equal(nack.mock.callCount(), 0)
+})
+
+test('close clears the reconnect timer', async t => {
+  const mq = await createMq({ reconnectTimeout: 20 })
+  const errors = []
+  mq.on('error', err => errors.push(err))
+
+  mq.consumeConnection.emit('disconnect', { err: { code: 501 } })
+  await mq.close()
+  await setTimeout(50)
+
+  t.assert.deepStrictEqual(errors, [])
+})
