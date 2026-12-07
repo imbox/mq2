@@ -205,7 +205,7 @@ test('request/response - timeout', { timeout: 2000 }, async t => {
     queue: 'my-request-queue',
     noAck: true,
     async handler(_message) {
-      // Let it timeout
+      // Never replies, so the request times out
     }
   })
 
@@ -229,8 +229,8 @@ test('request/response - timeout', { timeout: 2000 }, async t => {
 
 test('handle connection error code 320', { timeout: 6000 }, async t => {
   // On error code 320, reconnection should happen immediately and findServers
-  // should always be called, even though there might be urls that
-  // amqp-connection-manager haven't tried yet
+  // should always be called, even though there might be urls that haven't
+  // been tried yet
   let findServersCalled = 0
   const mq = new Mq({
     reconnectTime: 10e3,
@@ -295,7 +295,8 @@ test(
         exchanges,
         queues: [{ name: queue }],
         bindings: [{ exchange: 'stale-ack-ex', target: queue, keys: ['#'] }]
-      }
+      },
+      logger: { warn() {}, error() {} }
     })
 
     t.after(async () => {
@@ -327,12 +328,12 @@ test(
       publisher.publish('stale-ack-ex', { routingKey: 'a', body: { n: 1 } })
     ])
 
-    const channelBefore = consumer.consumeChannel._channel
+    const channelBefore = consumer.consumeChannel.channel
     consumer.consumeConnection.reconnect()
     // The unacked message is redelivered on the new channel
     const [redelivered] = await once(ee, 'message')
     t.assert.equal(redelivered.fields.redelivered, true)
-    const channelAfter = consumer.consumeChannel._channel
+    const channelAfter = consumer.consumeChannel.channel
     t.assert.notEqual(channelAfter, channelBefore)
 
     // The first handler now acks with a delivery tag from the old channel
@@ -344,7 +345,169 @@ test(
       publisher.publish('stale-ack-ex', { routingKey: 'a', body: { n: 2 } })
     ])
     t.assert.equal(next.body.n, 2)
-    t.assert.equal(consumer.consumeChannel._channel, channelAfter)
+    t.assert.equal(consumer.consumeChannel.channel, channelAfter)
+  }
+)
+
+test(
+  'a channel error does not close the connection',
+  { timeout: 3000 },
+  async t => {
+    const mq = new Mq({
+      topology: {
+        connection,
+        exchanges: [{ name: 'channel-error-ex', type: 'topic' }]
+      },
+      confirm: true,
+      logger: { warn() {}, error() {} }
+    })
+    t.after(() => mq.close())
+    await mq.configure()
+
+    const disconnects = []
+    mq.on('disconnect', err => disconnects.push(err))
+    const amqpConnection = mq.publishConnection.connection
+
+    await t.assert.rejects(
+      mq.publish('no-such-exchange', { routingKey: 'a', body: {} }),
+      { code: 404 }
+    )
+    // The channel is reopened at once, on the same connection
+    await mq.publish('channel-error-ex', { routingKey: 'a', body: {} })
+    t.assert.equal(mq.publishConnection.connection, amqpConnection)
+    t.assert.deepStrictEqual(disconnects, [])
+  }
+)
+
+test(
+  'messages published during a reconnect are sent',
+  { timeout: 3000 },
+  async t => {
+    const queue = 'reconnect-publish-queue'
+    const exchanges = [{ name: 'reconnect-publish-ex', type: 'topic' }]
+    const publisher = new Mq({
+      topology: { connection, exchanges },
+      confirm: true,
+      reconnectTime: 100,
+      logger: { warn() {}, error() {} }
+    })
+    const consumer = new Mq({
+      topology: {
+        connection,
+        exchanges,
+        queues: [{ name: queue, exclusive: true }],
+        bindings: [
+          { exchange: 'reconnect-publish-ex', target: queue, keys: ['#'] }
+        ]
+      }
+    })
+    t.after(() => Promise.allSettled([publisher.close(), consumer.close()]))
+    await Promise.all([publisher.configure(), consumer.configure()])
+
+    const received = []
+    await consumer.handle({
+      queue,
+      noAck: true,
+      handler(message) {
+        received.push(message.body.n)
+      }
+    })
+
+    publisher.publishConnection.reconnect()
+    t.assert.equal(publisher.publishConnection.isConnected(), false)
+    await Promise.all(
+      [1, 2, 3].map(n =>
+        publisher.publish('reconnect-publish-ex', {
+          routingKey: 'a',
+          body: { n }
+        })
+      )
+    )
+    await sleep(100)
+    t.assert.deepStrictEqual(received, [1, 2, 3])
+  }
+)
+
+test('configure fails at once on bad credentials', async t => {
+  const mq = new Mq({
+    topology: { connection: { ...connection, pass: 'wrong' } },
+    logger: { warn() {}, error() {} }
+  })
+
+  const start = Date.now()
+  await t.assert.rejects(mq.configure(), /ACCESS.REFUSED/)
+  // Neither connection may keep retrying after close()
+  await mq.close()
+  t.assert.ok(Date.now() - start < 1000, `took ${Date.now() - start} ms`)
+})
+
+test(
+  'handle() on a missing queue rejects, and other handlers keep working',
+  { timeout: 3000 },
+  async t => {
+    const queue = 'present-queue'
+    const errors = []
+    const mq = new Mq({
+      topology: { connection, queues: [{ name: queue, exclusive: true }] },
+      logger: { warn() {}, error: err => errors.push(err) }
+    })
+    t.after(() => mq.close())
+    await mq.configure()
+
+    await t.assert.rejects(
+      mq.handle({ queue: 'missing-queue', handler() {} }),
+      { code: 404 }
+    )
+    // While the channel is being reopened after the first
+    await t.assert.rejects(
+      mq.handle({ queue: 'missing-queue-2', handler() {} }),
+      { code: 404 }
+    )
+
+    const received = once(mq, 'received')
+    await mq.handle({
+      queue,
+      noAck: true,
+      handler: message => mq.emit('received', message.body)
+    })
+    await mq.publish('', { routingKey: queue, body: { ok: true } })
+    t.assert.deepStrictEqual(await received, [{ ok: true }])
+    // The channel closed once for each missing queue, and not again
+    await sleep(100)
+    t.assert.equal(errors.length, 2)
+  }
+)
+
+test(
+  'messages unconfirmed when reconnect() is called are sent',
+  { timeout: 3000 },
+  async t => {
+    const queue = 'reconnect-unconfirmed-queue'
+    const mq = new Mq({
+      topology: { connection, queues: [{ name: queue, exclusive: true }] },
+      confirm: true,
+      reconnectTime: 100,
+      logger: { warn() {}, error() {} }
+    })
+    t.after(() => mq.close())
+    await mq.configure()
+
+    const received = []
+    await mq.handle({
+      queue,
+      noAck: true,
+      handler: message => received.push(message.body.n)
+    })
+
+    const published = [1, 2, 3].map(n =>
+      mq.publish('', { routingKey: queue, body: { n } })
+    )
+    await sleep(0)
+    mq.publishConnection.reconnect()
+    await Promise.all(published)
+    await sleep(100)
+    // Sent again after the reconnect; any the broker had are duplicates
+    t.assert.deepStrictEqual([...new Set(received)].sort(), [1, 2, 3])
   }
 )
 

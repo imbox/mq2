@@ -2,12 +2,12 @@
 
 const { EventEmitter } = require('events')
 
-class FakeChannelWrapper extends EventEmitter {
+class FakeChannel extends EventEmitter {
   constructor() {
     super()
     this.published = []
     this.consumers = []
-    this._unconfirmedMessages = []
+    this.unconfirmedCount = 0
   }
 
   async publish(exchange, routingKey, content, options) {
@@ -19,11 +19,15 @@ class FakeChannelWrapper extends EventEmitter {
     this.consumers.push({ queueName, onMessage, options })
   }
 
+  async cancelAll() {
+    this.consumers = []
+  }
+
   ack() {}
   nack() {}
 }
 
-class FakeConnectionWrapper extends EventEmitter {
+class FakeConnection extends EventEmitter {
   constructor() {
     super()
     this.channel = null
@@ -37,8 +41,16 @@ class FakeConnectionWrapper extends EventEmitter {
     return Promise.resolve()
   }
 
+  forgetServers() {}
+
+  reconnect() {}
+
+  isConnected() {
+    return true
+  }
+
   createChannel(...args) {
-    this.channel = new FakeChannelWrapper(...args)
+    this.channel = new FakeChannel(...args)
     setImmediate(() => {
       this.channel.emit('connect')
     })
@@ -47,6 +59,6 @@ class FakeConnectionWrapper extends EventEmitter {
 }
 
 module.exports = {
-  FakeConnectionWrapper,
-  FakeChannelWrapper
+  FakeConnection,
+  FakeChannel
 }

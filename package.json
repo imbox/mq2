@@ -42,7 +42,6 @@
     "tsd": "^0.33.0"
   },
   "dependencies": {
-    "amqp-connection-manager": "^5.0.0",
     "amqplib": "^1.2.0",
     "rabbit-routingkey-parser": "^2.0.0"
   },
