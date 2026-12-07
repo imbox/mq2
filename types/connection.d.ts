@@ -41,18 +41,6 @@ export type SocketOptions = Record<string, unknown> & {
  * `close`.
  */
 export class Connection extends EventEmitter {
-  constructor(
-    url: ServerUrl | undefined,
-    options?: {
-      connectionOptions?: SocketOptions
-      findServers?: FindServers
-      /** In seconds. Default 10 */
-      heartbeat?: number
-      /** Time in ms between reconnect attempts. Default heartbeat * 1000 */
-      reconnectTime?: number
-    }
-  )
-
   /** The current amqplib connection, or null while disconnected */
   readonly connection: ChannelModel | null
 
