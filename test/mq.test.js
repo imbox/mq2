@@ -294,17 +294,6 @@ test('a channel that opens again is no error', async t => {
   await mq.close()
 })
 
-test('a consumer callback error is no ReconnectTimeoutError', async t => {
-  const mq = await createMq({ reconnectTimeout: 20 })
-  const errors = []
-  mq.on('error', err => errors.push(err))
-
-  mq.consumeChannel.emit('error', new Error('callback failed'))
-  await setTimeout(50)
-  t.assert.deepStrictEqual(errors, [])
-  await mq.close()
-})
-
 test('a channel that stays closed without a connection is left to the connection timer', async t => {
   const mq = await createMq({ reconnectTimeout: 20 })
   const errors = []

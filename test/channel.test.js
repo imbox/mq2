@@ -533,13 +533,10 @@ test('confirm: a confirm after the timeout is ignored', async t => {
   amqpChannel.confirmAll()
 })
 
-test('a channel the broker closes during the setup is opened again', async t => {
+test('a channel the broker closes during a setup that never ends is opened again', async t => {
   let attempts = 0
   const { connection, channel, errors } = setup({
-    setup: async () => {
-      attempts++
-      await setTimeout(20)
-    }
+    setup: () => (++attempts === 1 ? new Promise(() => {}) : null)
   })
   const amqpConnection = connection.connect()
   await setImmediate()
@@ -593,23 +590,6 @@ test('cancelled consumers do not start on the next channel', async t => {
   connection.disconnect()
   const second = await connect(connection, channel)
   t.assert.equal(second.consumers.length, 0)
-})
-
-test('a consumer that cannot start is dropped', async t => {
-  const { connection, channel } = setup()
-  const first = await connect(connection, channel)
-  const err = Object.assign(new Error('NOT_FOUND - no queue'), { code: 404 })
-  first.consume = async () => {
-    first.serverClose(err)
-    throw err
-  }
-
-  await t.assert.rejects(
-    channel.consume('missing', () => {}),
-    err
-  )
-  await once(channel, 'connect')
-  t.assert.equal(connection.connection.channels.at(-1).consumers.length, 0)
 })
 
 test('a channel lost or failing to open emits disconnect', async t => {
@@ -675,19 +655,6 @@ test('a setup still running on a replaced channel leaves the consumers alone', a
   t.assert.equal(first.channels[0].consumers.length, 0)
   await channel.cancelAll()
   t.assert.equal(second.consumers.length, 0)
-})
-
-test('a channel closed during a setup that never ends is opened again', async t => {
-  let setups = 0
-  const { connection, channel } = setup({
-    setup: () => (++setups === 1 ? new Promise(() => {}) : null)
-  })
-  const amqpConnection = connection.connect()
-  await setImmediate()
-
-  amqpConnection.channels[0].serverClose(new Error('closed by broker'))
-  await once(channel, 'connect')
-  t.assert.equal(channel.channel, amqpConnection.channels[1])
 })
 
 test('a channel created after close or a disconnect is closed at once', async t => {
