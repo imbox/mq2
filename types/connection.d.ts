@@ -128,14 +128,14 @@ export class Channel extends EventEmitter {
    * Consume from the queue on this channel and every channel after it. If the
    * broker refuses the consumer on the open channel, or the one being opened,
    * e.g. because the queue does not exist, this rejects and the consumer is
-   * dropped. Without a connection it resolves with a null consumerTag, and
-   * the consumer starts when there is a channel
+   * dropped. Without a connection it resolves at once, and the consumer
+   * starts when there is a channel
    */
   consume(
     queue: string,
     onMessage: (message: ConsumeMessage) => unknown,
     options?: Options.Consume & { prefetch?: number }
-  ): Promise<{ consumerTag: string | null }>
+  ): Promise<void>
 
   /** Cancel all consumers; they are not started again on reconnect */
   cancelAll(): Promise<void>

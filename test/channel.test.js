@@ -483,8 +483,7 @@ test('consumers added while the channel is set up start once', async t => {
 
   const consuming = channel.consume('q', () => {})
   setupDone()
-  const { consumerTag } = await consuming
-  t.assert.equal(consumerTag, 'tag-0')
+  await consuming
   t.assert.equal(amqpConnection.channels[0].consumers.length, 1)
 })
 
@@ -610,23 +609,16 @@ test('consume() waits for the channel being opened, and rejects if the broker re
   const amqpConnection = connection.connect()
   await setImmediate()
   const err = Object.assign(new Error('NOT_FOUND - no queue'), { code: 404 })
-  const amqpChannel = amqpConnection.channels[0]
-  const consume = amqpChannel.consume.bind(amqpChannel)
-  amqpChannel.consume = async (queue, ...args) => {
-    if (queue === 'missing') {
-      amqpChannel.serverClose(err)
-      throw err
-    }
-    return consume(queue, ...args)
-  }
+  amqpConnection.refuse.set('missing', err)
 
-  // The other consumer fails with the channel, but is not to blame
+  // The other consumer starts, but loses the channel to the refusal; it is
+  // not to blame
   const [missing, other] = await Promise.allSettled([
     channel.consume('missing', () => {}),
     channel.consume('q', () => {})
   ])
   t.assert.equal(missing.reason, err)
-  t.assert.deepStrictEqual(other.value, { consumerTag: null })
+  t.assert.equal(other.status, 'fulfilled')
 
   await once(channel, 'connect')
   t.assert.deepStrictEqual(
@@ -752,8 +744,7 @@ test('a consumer started late on a replaced channel is cancelled there', async t
   t.assert.equal(second.consumers.length, 1)
 
   replied()
-  const { consumerTag } = await consuming
-  t.assert.equal(consumerTag, second.consumers[0].consumerTag)
+  await consuming
   t.assert.equal(first.consumers.length, 0)
 
   await channel.cancelAll()
