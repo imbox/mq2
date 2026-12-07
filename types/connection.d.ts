@@ -84,7 +84,10 @@ export interface ChannelOptions {
   confirm?: boolean
   /** Run on every new channel, e.g. to assert the topology */
   setup?: (channel: AmqpChannel) => unknown
-  /** Time in ms before reopening a channel whose setup keeps failing */
+  /**
+   * Time in ms between tries to reopen a channel that keeps failing.
+   * Default 1000
+   */
   reopenDelay?: number
 }
 

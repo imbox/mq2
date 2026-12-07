@@ -19,11 +19,11 @@ export default class Request {
       noAck
     }: {
       /**
-       * The channel wrapper which is responsible for consuming messages
+       * The channel the message was consumed on
        */
       consumeChannel: Channel
       /**
-       * The channel wrapper which is responsible for publishing replies
+       * The channel replies are published on
        */
       publishChannel: Channel
       /**

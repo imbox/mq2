@@ -105,7 +105,7 @@ class FakeAmqpConnection {
   constructor() {
     this.channels = []
     this.failNextCreate = null
-    // Resolves createChannel when set to a promise
+    // Delays createChannel when set to a promise
     this.createDelay = null
     this.refuse = new Map()
   }

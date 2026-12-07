@@ -22,7 +22,7 @@ export default class Message {
       types
     }: {
       /**
-       * The channel wrapper which is responsible for consuming messages
+       * The channel the message was consumed on
        */
       consumeChannel: Channel
       /**

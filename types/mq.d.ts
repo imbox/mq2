@@ -82,8 +82,8 @@ export default class Mq {
     requestTimeout
   }: {
     /**
-     * A topology which will be created if it not already exists. It also
-     * contains all connection options
+     * The exchanges, queues and bindings to assert, created where they do not
+     * exist yet. It also holds the connection options
      */
     topology: Topology
 
@@ -122,7 +122,8 @@ export default class Mq {
     reconnectTimeout?: number
 
     /**
-     * How long to wait until trying to reconnect after a disconnect
+     * How long to wait before trying to reconnect after a disconnect, and
+     * between tries to reopen a channel that keeps failing
      */
     reconnectTime?: number
 
@@ -190,12 +191,12 @@ export default class Mq {
   ): Promise<Message>
 
   /**
-   * Connection used read messages
+   * Connection used to read messages
    */
   consumeConnection: Connection | null
 
   /**
-   * The currently connected channel used for reading messages
+   * Channel used to read messages. It survives reconnects
    */
   consumeChannel: Channel | null
 
@@ -205,7 +206,7 @@ export default class Mq {
   publishConnection: Connection | null
 
   /**
-   * The currently connected channel used for writing messages
+   * Channel used to write messages. It survives reconnects
    */
   publishChannel: Channel | null
 }
