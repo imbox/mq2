@@ -7,56 +7,63 @@ import type {
 } from 'amqplib'
 
 export interface RequestReplyOptions {
-  expiration?: number;
+  expiration?: number
 }
 
 export default class Request {
-  constructor(message: Message, { consumeChannel, publishChannel, noAck }: {
-    /**
-     * The channel wrapper which is responsible for consuming messages
-     */
-    consumeChannel: Channel;
-    /**
-     * The channel wrapper which is responsible for publishing replies
-     */
-    publishChannel: Channel;
-    /**
-     * If noAck is true, messages don't need to be acked/nacked
-     */
-    noAck: boolean;
-  });
+  constructor(
+    message: Message,
+    {
+      consumeChannel,
+      publishChannel,
+      noAck
+    }: {
+      /**
+       * The channel wrapper which is responsible for consuming messages
+       */
+      consumeChannel: Channel
+      /**
+       * The channel wrapper which is responsible for publishing replies
+       */
+      publishChannel: Channel
+      /**
+       * If noAck is true, messages don't need to be acked/nacked
+       */
+      noAck: boolean
+    }
+  )
   /**
    * Message properties
    */
-  properties: MessageProperties;
+  properties: MessageProperties
   /**
    * Message fields
    */
-  fields: MessageFields;
+  fields: MessageFields
   /**
    * Raw content of the message
    */
-  content: Buffer;
+  content: Buffer
   /**
    * Timestamp of when this consumer received the message
    */
-  startTime: number;
+  startTime: number
   /**
    * The parsed content
    */
-  body: Buffer | string | Record<string, unknown>;
+  body: Buffer | string | Record<string, unknown>
   /**
    * Ack messages when noAck = false, else noop
    */
-  ack(): void;
+  ack(): void
   /**
    * Nack messages when noAck = false, else noop. Messages are requeued
    */
-  nack(): void;
+  nack(): void
   /**
    * Nack messages when noAck = false, else noop. Messages are not requeued
    */
-  reject(): void;
+  reject(): void
   /**
    * Send a reply to the received request
    *
@@ -66,13 +73,13 @@ export default class Request {
   reply(
     body: Buffer | string | Record<string, unknown>,
     options: Options.Publish
-  ): Promise<void>;
+  ): Promise<void>
   /**
    * Used when stringifying instances of this class
    */
   toJSON(): {
-    fields: MessageFields;
-    properties: MessageProperties;
-    body: Request['body'];
-  };
+    fields: MessageFields
+    properties: MessageProperties
+    body: Request['body']
+  }
 }

@@ -8,151 +8,160 @@ export interface HandleOptions {
   /**
    * Name of the queue to process messages from
    */
-  queue: string;
+  queue: string
   /**
    * Break up routing keys based on pattern provided here. Results are stored in
    * message.properties.parts
    */
-  types?: string[];
+  types?: string[]
   /**
    * Number of messages to claim concurrently
    */
-  prefetch?: number;
+  prefetch?: number
   /**
    * Time to wait for message handler to finish. Overwrites the default
    * unhandledTimeout set on Mq
    */
-  unhandledTimeout?: number;
+  unhandledTimeout?: number
   /**
    * Exclusive consumer - first consumer is the only one able to consume from
    * queue
    * https://www.rabbitmq.com/consumers.html
    */
-  exclusive?: boolean;
+  exclusive?: boolean
   /**
    * If true - messages are automatically acked when received
    * https://www.rabbitmq.com/consumers.html
    */
-  noAck?: boolean;
+  noAck?: boolean
   /**
    * Custom arguments, e.g. "x-single-active-consumer": true
    * https://www.rabbitmq.com/consumers.html
    */
-  arguments?: unknown;
+  arguments?: unknown
   /**
    * Called just before the message handler
    */
-  preHandler?: (message: Message | Request) => Promise<void> | void;
+  preHandler?: (message: Message | Request) => Promise<void> | void
   /**
    * Your custom message handler
    */
-  handler: (message: Message | Request) => Promise<void> | void;
+  handler: (message: Message | Request) => Promise<void> | void
   /**
    * Called on e.g. message handling timeout. Also called when the message body
    * cannot be parsed according to its content type; the message has then
    * already been rejected and logged, and the handler is not called.
    */
-  onUncaughtException?: (err: Error, message: Message | Request) => void;
+  onUncaughtException?: (err: Error, message: Message | Request) => void
 }
 
 export interface PublishMessage {
-  body: Buffer | string | unknown;
-  routingKey?: string;
-  headers?: MessagePropertyHeaders;
+  body: Buffer | string | unknown
+  routingKey?: string
+  headers?: MessagePropertyHeaders
 }
 
 export interface PublishRequest extends PublishMessage {
-  timeout?: number;
+  timeout?: number
 }
 
 export interface Logger {
-  warn(msg: string, ...args: unknown[]): void;
-  error(msg: string, ...args: unknown[]): void;
+  warn(msg: string, ...args: unknown[]): void
+  error(msg: string, ...args: unknown[]): void
 }
 
 export default class Mq {
-  constructor({ topology, logger, socketTimeout, unblockTimeout, reconnectTimeout, reconnectTime, unhandledTimeout, requestTimeout }: {
+  constructor({
+    topology,
+    logger,
+    socketTimeout,
+    unblockTimeout,
+    reconnectTimeout,
+    reconnectTime,
+    unhandledTimeout,
+    requestTimeout
+  }: {
     /**
      * A topology which will be created if it not already exists. It also
      * contains all connection options
      */
-    topology: Topology;
+    topology: Topology
 
     /**
      * A custom logger
      */
-    logger?: Logger;
+    logger?: Logger
 
     /**
      * A custom function to find servers to connect to
      */
-    findServers?: FindServers;
+    findServers?: FindServers
 
     /**
      * Create confirm channel or not. (default false)
      * Every message published with a confirm channel is acked/nacked by RabbitMq
      */
-    confirm?: boolean;
+    confirm?: boolean
 
     /**
      * How long to wait for each connection attempt (ms)
      * Overwrites any timeout set in topology.socketOptions.timeout
      * Default: 5000 ms
      */
-    socketTimeout?: number;
+    socketTimeout?: number
 
     /**
      * Time to wait for a blocked connection to unblock
      */
-    unblockTimeout?: number;
+    unblockTimeout?: number
 
     /**
      * How long to wait for a lost connection, or a channel that keeps
      * failing, to come back before emitting a ReconnectTimeoutError
      */
-    reconnectTimeout?: number;
+    reconnectTimeout?: number
 
     /**
      * How long to wait until trying to reconnect after a disconnect
      */
-    reconnectTime?: number;
+    reconnectTime?: number
 
     /**
      * How long to wait for message handle completion before rejecting the
      * message
      */
-    unhandledTimeout?: number;
+    unhandledTimeout?: number
 
     /**
      * How long to wait for a rpc request reply
      */
-    requestTimeout?: number;
+    requestTimeout?: number
 
     /**
      * How long to wait for message to be published to RabbitMQ
      */
-    publishTimeout?: number;
-  });
+    publishTimeout?: number
+  })
 
   /**
    * Connect to RabbitMQ and assert topology
    */
-  configure(): Promise<void>;
+  configure(): Promise<void>
 
   /**
    * Close connection to RabbitMQ
    */
-  shutdown(): Promise<void>;
+  shutdown(): Promise<void>
 
   /**
    * Close connection to RabbitMQ
    */
-  close(): Promise<void>;
+  close(): Promise<void>
 
   /**
    * Cancel subscription to all RabbitMQ queues
    */
-  unsubscribeAll(): Promise<void>;
+  unsubscribeAll(): Promise<void>
 
   /**
    * Subscribe to queue messages. Rejects if the broker refuses the consumer,
@@ -160,17 +169,25 @@ export default class Mq {
    * connection it resolves, and the consumer starts on connect; if it is
    * refused then, the channel cannot open and a ReconnectTimeoutError follows
    */
-  handle(options: HandleOptions): Promise<void>;
+  handle(options: HandleOptions): Promise<void>
 
   /**
    * Publish a message to RabbitMQ
    */
-  publish(exchange: string, message: PublishMessage, options?: Options.Publish & { timeout?: number }): Promise<void>;
+  publish(
+    exchange: string,
+    message: PublishMessage,
+    options?: Options.Publish & { timeout?: number }
+  ): Promise<void>
 
   /**
    * Publish an rpc message - a response is expected
    */
-  request(exchange: string, message: PublishRequest, options?: Options.Publish & { timeout?: number }): Promise<Message>;
+  request(
+    exchange: string,
+    message: PublishRequest,
+    options?: Options.Publish & { timeout?: number }
+  ): Promise<Message>
 
   /**
    * Connection used read messages
