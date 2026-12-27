@@ -259,6 +259,11 @@ test('handle connection error code 320', { timeout: 6000 }, async t => {
   const connections = await rabbitRequest({ path: '/connections' })
   t.assert.equal(connections.length, 2)
 
+  // The reconnect can be done before the responses arrive, so listen first
+  const disconnected = Promise.all([
+    once(mq.publishConnection, 'disconnect'),
+    once(mq.consumeConnection, 'disconnect')
+  ])
   await Promise.all(
     connections.map(conn =>
       rabbitRequest({
@@ -269,8 +274,7 @@ test('handle connection error code 320', { timeout: 6000 }, async t => {
     )
   )
 
-  t.assert.ok(!mq.publishConnection.isConnected())
-  t.assert.ok(!mq.consumeConnection.isConnected())
+  await disconnected
 
   // Wait for connections to reconnect, but not as long as reconnectTime
   await sleep(500)
