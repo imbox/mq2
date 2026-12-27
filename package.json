@@ -43,7 +43,7 @@
   },
   "dependencies": {
     "amqplib": "^1.2.0",
-    "rabbit-routingkey-parser": "^2.0.0"
+    "rabbit-routingkey-parser": "^3.0.0"
   },
   "tsd": {
     "directory": "test/types",
