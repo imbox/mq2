@@ -29,7 +29,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
-    "@types/amqplib": "^0.10.8",
+    "@types/node": "^26.6.12",
     "eslint": "^9.39.4",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-import": "^2.32.0",
@@ -42,7 +42,7 @@
     "tsd": "^0.33.0"
   },
   "dependencies": {
-    "amqplib": "^1.2.0",
+    "amqplib": "^2.4.5",
     "rabbit-routingkey-parser": "^3.0.0"
   },
   "tsd": {
