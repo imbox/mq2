@@ -147,7 +147,7 @@ test('request/response', { timeout: 2000 }, async t => {
         timeout: 1000,
         body: Buffer.from('a')
       },
-      { contentType: 'text/plain' }
+      { contentType: 'text/plain', correlationId: 'job-42' }
     )
   ])
 
@@ -156,6 +156,7 @@ test('request/response', { timeout: 2000 }, async t => {
   t.assert.equal(request.fields.routingKey, 'rkey')
   t.assert.equal(request.properties.contentType, 'text/plain')
   t.assert.equal(request.properties.replyTo, 'reply-queue')
+  t.assert.equal(request.properties.correlationId, 'job-42')
   t.assert.equal(request.properties.expiration, '1000')
   t.assert.equal(request.body, 'a')
   t.assert.deepStrictEqual(request.content, Buffer.from('a'))
@@ -164,6 +165,7 @@ test('request/response', { timeout: 2000 }, async t => {
   t.assert.equal(response.fields.routingKey, 'reply-queue')
   t.assert.equal(response.properties.contentType, 'application/json')
   t.assert.equal(response.properties.contentEncoding, 'utf8')
+  t.assert.equal(response.properties.correlationId, 'job-42')
   t.assert.deepStrictEqual(response.body, { b: 'b' })
   t.assert.equal(response.content, null)
 })
