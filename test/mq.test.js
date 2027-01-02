@@ -208,6 +208,39 @@ test('invalid JSON is rejected and passed to onUncaughtException', async t => {
   )
 })
 
+test('request matches replies to the published correlation ID', async t => {
+  const mq = await createMq({
+    topology: { connection: {}, replyQueue: { name: 'reply-queue' } }
+  })
+
+  for (const id of ['job-42', undefined]) {
+    const request = mq.request(
+      'exchange',
+      { routingKey: 'rkey', body: {} },
+      { correlationId: id }
+    )
+    await setImmediate()
+    const { correlationId } =
+      mq.publishConnection.channel.published.at(-1).options
+    if (id === undefined) {
+      t.assert.equal(correlationId.length, 36)
+    } else {
+      t.assert.equal(correlationId, id)
+    }
+    t.assert.equal(mq.requests[0].correlationId, correlationId)
+
+    await mq.consumeConnection.channel.consumers[0].onMessage({
+      fields: {},
+      properties: { contentType: 'application/json', correlationId },
+      content: Buffer.from('{"ok":true}')
+    })
+
+    t.assert.deepStrictEqual((await request).body, { ok: true })
+    t.assert.equal(mq.requests.length, 0)
+  }
+  await mq.close()
+})
+
 test('invalid JSON reply rejects the request', async t => {
   const mq = await createMq({
     topology: { connection: {}, replyQueue: { name: 'reply-queue' } }
